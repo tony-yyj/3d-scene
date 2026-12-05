@@ -55,3 +55,20 @@ button.shutter{width:56px;height:56px;border-radius:50%;border:2px solid #3d4549
 .selector legend{font-size:12px;color:#43525c;margin-bottom:5px}
 .menu .selector button{display:block;width:auto;min-width:39px;padding:5px 9px;border:1px solid var(--line);border-radius:6px}
 .menu .selector button[aria-pressed=true]{background:#27353e;color:white}
+
+.page{--ink:#eeedeb;--steel:#19191b;--line:#525254;color-scheme:dark}
+.header{padding-block:14px;border-bottom:1px solid #ffffff16;background:#202022}
+.finishes{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid #545456;border-radius:30px}
+.finishes button{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:20px;font-size:12px;color:#b7b7b8}
+.finishes button[aria-pressed=true]{background:#444446;color:#fff}
+.finishes i{width:15px;height:15px;border-radius:50%;border:1px solid #ffffff50;background:linear-gradient(145deg,#d4d4d6 49%,#202022 50%)}
+.finishes [data-finish=brass] i{background:linear-gradient(145deg,#c19b60 49%,#874726 50%)}
+.deck,.panel{background:#242426}
+.views,.zoom{background:#202022d9;border-color:#68686a}
+.views button[aria-pressed=true],.choices button[aria-pressed=true],.menu .selector button[aria-pressed=true]{background:#dedbd6;color:#222}
+.hint,.dial span,.selector legend{color:#cbc8c4}
+.dial,.menu button{border-color:var(--line)}
+.menu .lens,.menu .screenTilt{position:static;width:100%;margin-bottom:12px;background:#303032;color:var(--ink)}
+.menu .lens label{color:#d4d2ce}
+.menu .lens button{display:inline-block;width:auto;border:0}
+@media(max-width:440px){.header{gap:9px}.finishes button{padding:6px 8px}.full{padding-left:0}}

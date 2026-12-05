@@ -19,7 +19,7 @@ export function shutterLabel(seconds){
 }
 export const modes=["M","A","S","P","AUTO"];
 export const drives=["黑白","照片","视频"];
-export const initial = { mode:0, drive:1, iso: 0, speed: speedValues.indexOf("1/125"), ev: 0, swing: 0, tilt: 0, aperture: 0, customIso: 100, customEv: 0, commandSpeed:1/125, longSeconds: 2, on: true, mounted: true, focus: 112 };
+export const initial = { mode:0, drive:1, iso: 0, speed: speedValues.indexOf("1/125"), ev: 0, swing: 0, tilt: 0, aperture: 0, customIso: 100, customEv: 0, commandSpeed:1/125, longSeconds: 2, on: true, mounted: true, coverInstalled: true, focus: 112 };
 export const views = { front: "正面", top: "机顶", rear: "背面" };
 
 export function exposure(state){

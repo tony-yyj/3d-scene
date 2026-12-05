@@ -12,14 +12,15 @@ import { distanceLabel } from "./focus";
 import { createLens } from "./lens";
 import { finishSurfaces } from "./surfaces";
 
-const directions = { front: [-.52,.36,1], top: [0,1,-.012], rear: [.22,.25,-1] };
+const directions = { hero: [-.56,.51,-1], front: [0,0,1], top: [0,1,-.0001], rear: [0,0,-1] };
 function controlFor(name) {
+  if (/^(shoe_|hot_shoe_)/.test(name)) return "shoeCover";
   if (name.startsWith("focus_")) return "focus";
   if (/^iso_/.test(name)) return "iso";
   if (name==="rear_command") return "rearWheel";
   if (/^speed_/.test(name)) return "speed";
   if (/^ev_/.test(name)) return "ev";
-  if (/^front_command|^aperture_/.test(name)) return "aperture";
+  if (name === "aperture_display" || /^front_command|^aperture_/.test(name)) return "aperture";
   if (/^ocular_|^eyecup_|^finder_feed/.test(name)) return "finder";
   if (/^monitor_|^hinge_/.test(name)) return "screen";
   if(name.startsWith("mode_mark_") || name.startsWith("drive_mark_"))return name.replace(/_(tick|amp)$/,"");
@@ -32,7 +33,10 @@ function controlFor(name) {
   if(name==="power_OFF")return "powerOff";
   if (/^power_/.test(name)) return "power";
   if (/^play_symbol|^trash_/.test(name)) return name.startsWith("play") ? "play" : "delete";
+  if (name === "legend_ael_lower") return "ael";
   if (/^(key_(rim_)?|legend_)/.test(name)) return name.replace(/^(key_(rim_)?|legend_)/,"");
+  if (name.startsWith("housing_")) return name.slice(8);
+  if (/^zoom_(loupe|stem)_/.test(name)) return name.split("_").pop();
   if (/^selector_index/.test(name)) return "selector";
   if (/^zoom_plus/.test(name)) return "zin";
   if (/^lens_release/.test(name)) return "lens";
@@ -49,12 +53,14 @@ export function createStudio(host, feedHost, events) {
   host.append(canvas);
   const scene = new T.Scene();
   scene.background = new T.Color(0xdbe1e4);
-  const camera = new T.PerspectiveCamera(30,1,.001,3);
+  // A long product-photography lens keeps front and rear features close to scale.
+  const camera = new T.PerspectiveCamera(8,1,.12,4);
+  const lensScale = Math.tan(T.MathUtils.degToRad(15))/Math.tan(T.MathUtils.degToRad(camera.fov/2));
   const controls = new OrbitControls(camera,canvas);
   controls.enablePan=false;
   controls.enableDamping=true;
-  controls.minDistance=.115;
-  controls.maxDistance=.83;
+  controls.minDistance=.115*lensScale;
+  controls.maxDistance=.83*lensScale;
   controls.rotateSpeed=.75;
   const target = new T.Vector3(0,.048,0);
   controls.target.copy(target);
@@ -71,24 +77,32 @@ export function createStudio(host, feedHost, events) {
   shadow.rotation.x=-Math.PI/2; shadow.position.y=-.001; scene.add(shadow);
 
   let dead=false, frame=0, goal=null, model, pointer=null, pressTime=0, recorder, moving=false;
-  let freeSurfaces, lens, monitor, previousTick=0;
+  let surfaces, lens, monitor, previousTick=0;
+  const cover=new T.Group();
+  const coverSeat=new T.Vector3(.0074,.10190,-.003);
+  const coverRest=new T.Vector3(-.101,0,-.034);
+  let coverTravel=0;
   let screenDrag=[0,0];
   let draggedDial=null, detent=0, load=0, dialMotion=null, owner=null;
-  let state={...initial}, screenMode="正常", lastView="front", fresh=true;
+  let state={...initial}, screenMode="正常", lastView="hero", fresh=true;
   const groups={}, angles={}, parts=[], geometry=new Set(), materials=new Set();
   const selectorStops={};
   const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
   const ray=new T.Raycaster(), mouse=new T.Vector2();
   function distance() {
-    return Math.max(.261,.184 / (2*Math.tan(T.MathUtils.degToRad(15))*camera.aspect));
+    return lensScale * Math.max(.261,.184 / (2*Math.tan(T.MathUtils.degToRad(15))*camera.aspect));
   }
   function pose(view, immediate=false) {
     lastView=view;
     const center=target.clone();
     if(state.swing) center.x=.041;
-    center.z=.015;
+    center.z=view==="top" && state.mounted ? .022 : 0;
     if(!state.mounted) center.x=.039;
     let dist=distance()*(state.mounted?(state.swing?1.47:1.06):1.47);
+    if(!state.coverInstalled){
+      center.x=state.mounted && !state.swing ? -.016 : .018;
+      dist=Math.max(dist,distance()*(state.mounted && !state.swing ? 1.24 : 1.72));
+    }
     const position=new T.Vector3(...directions[view]).normalize().multiplyScalar(dist).add(center);
     goal={position,center};
     if(immediate || reduce) {camera.position.copy(position); controls.target.copy(center); goal=null;controls.update();}
@@ -125,10 +139,14 @@ export function createStudio(host, feedHost, events) {
   let lastFeed=-Infinity, capturedFocus=null, feedTimer;
   const finderFrame=document.createElement("canvas");finderFrame.width=510;finderFrame.height=340;
   const finderContext=finderFrame.getContext("2d");
+  const vignette=finderContext.createRadialGradient(255,170,72,255,170,300);
+  vignette.addColorStop(0,"rgba(0,0,0,.04)");
+  vignette.addColorStop(.78,"rgba(0,0,0,.24)");
+  vignette.addColorStop(1,"rgba(0,0,0,.9)");
   const finderTexture=new T.CanvasTexture(finderFrame);
   finderTexture.colorSpace=T.SRGBColorSpace;
   const finder=new T.Mesh(new T.PlaneGeometry(.016,.01067),
-    new T.MeshBasicMaterial({map:finderTexture,toneMapped:false}));
+    new T.MeshBasicMaterial({map:finderTexture,color:0x7d7862,toneMapped:false}));
   finder.rotation.y=Math.PI;
   finder.position.set(.0074,.0798,-.02305);
   finder.name="finder_feed";
@@ -159,7 +177,10 @@ export function createStudio(host, feedHost, events) {
       c.strokeStyle="#8caaa5";c.lineWidth=2;c.strokeRect(226,140,60,48);
       c.font="22px monospace";c.fillText(shutterLabel(optical.seconds)+"   F"+optical.aperture,18,305);
       c.textAlign="right";c.fillText("EV "+evLabel(optical.ev),492,305);c.textAlign="left";
-      finderContext.drawImage(lcd,0,0);finderTexture.needsUpdate=true;
+      finderContext.drawImage(live.frame,0,0,510,340);
+      finderContext.fillStyle=vignette;
+      finderContext.fillRect(0,0,510,340);
+      finderTexture.needsUpdate=true;
       if(screenMode==="隐藏"){c.fillStyle="#101a20";c.fillRect(0,0,lcd.width,lcd.height);}
       if(screenMode==="网格"){c.strokeStyle="#55666a";for(const f of [1/3,2/3]){c.beginPath();c.moveTo(lcd.width*f,0);c.lineTo(lcd.width*f,lcd.height);c.moveTo(0,lcd.height*f);c.lineTo(lcd.width,lcd.height*f);c.stroke();}}
     }
@@ -176,6 +197,7 @@ export function createStudio(host, feedHost, events) {
   function apply(next){
     const changed=(next.swing>0)!==(state.swing>0);
     const mountChanged=next.mounted!==state.mounted;
+    const coverChanged=next.coverInstalled!==state.coverInstalled;
     const imageChanged=["focus","iso","speed","ev","aperture","customIso","customEv","commandSpeed","longSeconds","on","drive","mode"].some(k=>next[k]!==state[k]);
     const meterChanged=imageChanged || capturedFocus===null;
     state={...next};renderer.shadowMap.needsUpdate=true;
@@ -184,13 +206,27 @@ export function createStudio(host, feedHost, events) {
 
 
     meterFace.visible=state.on && state.mounted;
-    updateFeed(performance.now(),mountChanged || imageChanged || capturedFocus===null);drawLCD(); if(changed)pose("rear");else if(mountChanged)pose(lastView);wake();
+    updateFeed(performance.now(),mountChanged || imageChanged || capturedFocus===null);drawLCD(); if(changed)pose("rear");else if(mountChanged || coverChanged)pose(lastView);wake();
   }
   function tick(now){
     frame=0;if(dead)return;
     let active=lens?.update(state,now,reduce) ?? false;
     const dt=Math.min(.1,(now-previousTick)/1000);
     previousTick=now;
+    const coverGoal=state.coverInstalled ? 0 : 1;
+    if(coverTravel!==coverGoal){
+      coverTravel=reduce ? coverGoal : coverTravel+T.MathUtils.clamp(coverGoal-coverTravel,-dt/.85,dt/.85);
+      const ease=(from,to)=>T.MathUtils.smoothstep(coverTravel,from,to);
+      // First withdraw 24 mm straight through the rear rail opening at constant height.
+      // Only after both tongues clear the rails can the cap turn and travel to the bench.
+      const withdrawnZ=coverSeat.z-.024;
+      const across=ease(.42,.78);
+      cover.position.x=T.MathUtils.lerp(coverSeat.x,coverRest.x,across);
+      cover.position.z=coverSeat.z-.024*ease(0,.42)+(coverRest.z-withdrawnZ)*across;
+      cover.position.y=T.MathUtils.lerp(coverSeat.y,coverRest.y,ease(.78,1));
+      cover.rotation.y=-.32*across;
+      active=true;
+    }
     if(monitor?.update(state.swing,state.tilt,dt,reduce))active=true;
     if(goal){
       const current=new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
@@ -297,7 +333,7 @@ export function createStudio(host, feedHost, events) {
       }
     }
     const id=pointer?null:hit(e);
-    const labels={rearWheel:"后指令拨盘 · 拖动调节快门",focus:"对焦环 · 拖动旋转",screen:"左右拖动开合 · 上下拖动翻面",shutter:"快门",record:"录像",power:"拨动电源手柄",mode:"曝光模式拨杆",drive:"照片 / 视频 / 黑白拨杆",play:"回放",disp:"后屏显示",menu:"菜单",ael:"曝光设定",lens:"镜头释放"};
+    const labels={shoeCover:state.coverInstalled?"抽出热靴盖":"插入热靴盖",rearWheel:"后指令拨盘 · 拖动调节快门",focus:"对焦环 · 拖动旋转",screen:"左右拖动开合 · 上下拖动翻面",shutter:"快门",record:"录像",power:"拨动电源手柄",mode:"曝光模式拨杆",drive:"照片 / 视频 / 黑白拨杆",play:"回放",delete:"选择要删除的作品",finder:"取景器",selector:"方向环 · 感光度选单",ok:"确认 · 感光度选单",zin:"放大",zout:"缩小",info:"机身操控",disp:"后屏显示",menu:"菜单",ael:"曝光设定",lens:"镜头释放"};
     canvas.title=id ? (dials[id]?.title+" · 拖动调节") : "";
     if(id && !dials[id])canvas.title=labels[id]||"点按控件";
     canvas.style.cursor=pointer?"grabbing":id?"pointer":"grab";}
@@ -322,11 +358,21 @@ export function createStudio(host, feedHost, events) {
     if(dead)release();
     return root;
   };
-  Promise.all([loadAsset("/scenes/nikon-zf.glb?v=lcd-pocket9"),loadAsset("/scenes/nikkor-40mm-se.glb")]).then(([root,optic])=>{
+  let grain;
+  const grainReady = new T.TextureLoader().loadAsync("/scenes/leather-height.webp").then(texture=>{
+    grain=texture;
+    if(dead) texture.dispose();
+    return texture;
+  });
+  Promise.all([loadAsset("/scenes/nikon-zf.glb?v=flush-cover10"),loadAsset("/scenes/nikkor-40mm-se.glb"),grainReady]).then(([root,optic,leather])=>{
     if(dead)return;
     model=root;scene.add(model);root.updateMatrixWorld(true);
     root.traverse(o=>{if(o.isMesh)parts.push(o);});
-    freeSurfaces=finishSurfaces(parts);
+    cover.position.copy(coverSeat);
+    scene.add(cover);
+    cover.attach(root.getObjectByName("shoe_cover"));
+    surfaces=finishSurfaces(parts,leather);
+    surfaces.setFinish("silver");
     const oldMeter=root.getObjectByName("readout_digits");
     if(oldMeter)oldMeter.visible=false;
     scene.add(finder,meterFace);parts.push(finder,meterFace);
@@ -362,7 +408,7 @@ export function createStudio(host, feedHost, events) {
   canvas.addEventListener("pointerdown",down,true);canvas.addEventListener("pointermove",move);canvas.addEventListener("pointerup",up);canvas.addEventListener("pointercancel",cancel);canvas.addEventListener("lostpointercapture",cancel);
   document.addEventListener("visibilitychange",wake);
   resize();observer.observe(host);
-  return {apply,pose,zoom,displayMode(mode){screenMode=mode;drawLCD();wake();},
+  return {apply,pose,zoom,setFinish(key){surfaces?.setFinish(key);wake();},displayMode(mode){screenMode=mode;drawLCD();wake();},
     capture(settings){
       if(settings)apply(settings);
       if(!state.on || !state.mounted)return null;
@@ -384,6 +430,6 @@ export function createStudio(host, feedHost, events) {
       if(recorder?.state==="recording")recorder.stop();
       canvas.removeEventListener("pointerdown",down,true);canvas.removeEventListener("pointermove",move);canvas.removeEventListener("pointerup",up);canvas.removeEventListener("pointercancel",cancel);canvas.removeEventListener("lostpointercapture",cancel);
       scene.traverse(o=>{if(o.isMesh){geometry.add(o.geometry);materials.add(o.material);}});release();
-      live.frame.remove();live.dispose();meterTexture.dispose();finderTexture.dispose();freeSurfaces?.();shadowTexture.dispose();screenTexture.dispose();freeLighting();renderer.dispose();canvas.remove();}
+      live.frame.remove();live.dispose();meterTexture.dispose();finderTexture.dispose();lens?.dispose();surfaces?.dispose();grain?.dispose();shadowTexture.dispose();screenTexture.dispose();freeLighting();renderer.dispose();canvas.remove();}
   };
 }

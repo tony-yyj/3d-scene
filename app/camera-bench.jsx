@@ -7,7 +7,8 @@ import s from "./bench.module.css";
 
 export default function CameraBench(){
   const host=useRef(null), feedHost=useRef(null), page=useRef(null), api=useRef(null), handler=useRef(null);
-  const [settings,setSettings]=useState(initial),[view,setView]=useState("front"),[status,setStatus]=useState("loading");
+  const [settings,setSettings]=useState(initial),[view,setView]=useState("hero"),[status,setStatus]=useState("loading");
+  const [finish,setFinish]=useState("silver");
   const [panel,setPanel]=useState(null),[shots,setShots]=useState([]),[selected,setSelected]=useState(0);
   const [message,setMessage]=useState(""),[full,setFull]=useState(false),[recording,setRecording]=useState(false);
   const [display,setDisplay]=useState("正常"),[attempt,setAttempt]=useState(0),[flash,setFlash]=useState(0);
@@ -29,6 +30,11 @@ export default function CameraBench(){
   function action(id,steps=1){
     if(status!=="ready")return;
     if(id==="finder"){go("finder");return;}
+    if(id==="shoeCover"){
+      if(view==="finder")go("hero");
+      setSettings(prev=>({...prev,coverInstalled:!prev.coverInstalled}));
+      return;
+    }
     if(id==="lens"){
       setSettings(prev=>({...prev,mounted:!prev.mounted}));return;
     }
@@ -101,6 +107,7 @@ export default function CameraBench(){
     }).catch(()=>{if(!disposed)setStatus("error");});
     return()=>{disposed=true;instance?.dispose();api.current=null;};
   },[attempt]);
+  useEffect(()=>{api.current?.setFinish(finish);},[finish,status]);
   useEffect(()=>{api.current?.apply(settings);},[settings,status]);
   useEffect(()=>{
     const update=()=>setFull(!!document.fullscreenElement);
@@ -134,6 +141,12 @@ export default function CameraBench(){
   return <main className={s.page} ref={page}>
     <header className={s.header}>
       <h1>Nikon <i>Z f</i></h1>
+      <div className={s.finishes} role="group" aria-label="机身配色">
+        {[["silver","银黑"],["brass","黄铜棕"]].map(([key,label])=>
+          <button key={key} data-finish={key} disabled={!ready} aria-pressed={finish===key} onClick={()=>setFinish(key)}>
+            <i aria-hidden="true"/>{label}
+          </button>)}
+      </div>
       <button className={s.full} onClick={fullscreen}>{full?"退出全屏":"全屏"} <span aria-hidden="true">⛶</span></button>
     </header>
     <section className={s.stage} aria-label="相机观察台">
@@ -148,15 +161,7 @@ export default function CameraBench(){
         </button>
       </div>
       {flash>0&&<div key={flash} className={s.flash}/>}
-      <nav aria-label="观察角度" className={s.views}>{Object.entries({...views,finder:"取景器"}).map(([k,v])=><button key={k} disabled={!ready} aria-pressed={view===k} onClick={()=>go(k)}>{v}</button>)}</nav>
-      <section className={s.lens} aria-label="镜头控制">
-        <div><strong>40mm <i>f/2 SE</i></strong><button disabled={!ready} onClick={()=>action("lens")}>{settings.mounted?"卸下镜头":"装上镜头"}</button></div>
-        <label>对焦环 <input type="range" min="0" max="359" step="1" value={settings.focus} disabled={!ready} aria-label="对焦环角度" aria-valuetext={distanceLabel(settings.focus)} onChange={e=>setSettings(p=>({...p,focus:Number(e.target.value)}))}/><output>{distanceLabel(settings.focus)}</output></label>
-      </section>
-      {ready&&view!=="finder"&&(view==="rear"||settings.swing>0)&&<div className={s.screenTilt}>
-        <label>水平开合 <input type="range" min="0" max="180" aria-label="屏幕水平开合角度" value={settings.swing} onChange={e=>{const swing=Number(e.target.value);setSettings(p=>({...p,...monitorPose(swing,p.tilt)}));}}/><output>{settings.swing}°</output></label>
-        <label>竖向翻转 <input type="range" min={monitorLimits.min} max={monitorLimits.max} disabled={!settings.swing} aria-label="屏幕翻转角度" value={Math.round(settings.tilt)} onChange={e=>{const tilt=Number(e.target.value);setSettings(p=>({...p,...monitorPose(p.swing,tilt)}));}}/><output>{Math.round(settings.tilt)}°</output></label>
-      </div>}
+      <nav aria-label="观察角度" className={s.views}>{Object.entries({hero:"展示",...views,finder:"取景器"}).map(([k,v])=><button key={k} disabled={!ready} aria-pressed={view===k} onClick={()=>go(k)}>{v}</button>)}</nav>
       <div className={s.zoom} hidden={view==="finder"}><button disabled={!ready} onClick={()=>action("zin")} aria-label="放大">＋</button><button disabled={!ready} onClick={()=>action("zout")} aria-label="缩小">−</button></div>
       <p className={s.hint}>{view==="finder"?"拖动对焦环滑杆调焦 · 按快门拍摄":"拖动旋转 · 滚轮或双指缩放 · 点按机身控件"}</p>
       <div role="status" className={s.toast}>{message}</div>
@@ -166,6 +171,7 @@ export default function CameraBench(){
         <span>{d.label} <em>{d.title}</em></span><strong>{d.values[settings[k]]}</strong><b aria-hidden="true">⌃</b>
       </button>)}</div>
       <div className={s.actions}>
+        <button disabled={!ready} onClick={()=>action("shoeCover")}>{settings.coverInstalled?"抽出热靴盖":"插入热靴盖"}</button>
         <button disabled={!ready} onClick={()=>action("screen")} aria-pressed={(settings.swing>0)}>{(settings.swing>0)?"屏朝外折回":"翻开屏幕"}</button>
         {(settings.swing>0)&&<button onClick={()=>action("stow")}>屏朝内收起</button>}
         <button disabled={!ready} onClick={()=>setPanel(panel==="menu"?null:"menu")} aria-expanded={panel==="menu"}>操控</button>
@@ -182,12 +188,20 @@ export default function CameraBench(){
       {panel==="speed"&&dials.speed.values[settings.speed]==="1/3 STEP"&&<label className={s.custom}>后指令拨盘 <select value={settings.commandSpeed} onChange={e=>{const commandSpeed=Number(e.target.value);setSettings(p=>({...p,commandSpeed}));}}>{commandSpeeds.map(t=><option key={t} value={t}>{shutterLabel(t)}</option>)}</select></label>}
       {panel==="speed"&&["B","T"].includes(dials.speed.values[settings.speed])&&<label className={s.custom}>模拟长曝光时长 <select value={settings.longSeconds} onChange={e=>{const longSeconds=Number(e.target.value);setSettings(p=>({...p,longSeconds}));}}>{[2,4,8,15,30].map(n=><option key={n} value={n}>{n} 秒</option>)}</select></label>}
       {panel==="menu"&&<div className={s.menu}>
+      <section className={s.lens} aria-label="镜头控制">
+        <div><strong>40mm <i>f/2 SE</i></strong><button disabled={!ready} onClick={()=>action("lens")}>{settings.mounted?"卸下镜头":"装上镜头"}</button></div>
+        <label>对焦环 <input type="range" min="0" max="359" step="1" value={settings.focus} disabled={!ready} aria-label="对焦环角度" aria-valuetext={distanceLabel(settings.focus)} onChange={e=>setSettings(p=>({...p,focus:Number(e.target.value)}))}/><output>{distanceLabel(settings.focus)}</output></label>
+      </section>
+      {ready&&view!=="finder"&&(view==="rear"||settings.swing>0)&&<div className={s.screenTilt}>
+        <label>水平开合 <input type="range" min="0" max="180" aria-label="屏幕水平开合角度" value={settings.swing} onChange={e=>{const swing=Number(e.target.value);setSettings(p=>({...p,...monitorPose(swing,p.tilt)}));}}/><output>{settings.swing}°</output></label>
+        <label>竖向翻转 <input type="range" min={monitorLimits.min} max={monitorLimits.max} disabled={!settings.swing} aria-label="屏幕翻转角度" value={Math.round(settings.tilt)} onChange={e=>{const tilt=Number(e.target.value);setSettings(p=>({...p,...monitorPose(p.swing,tilt)}));}}/><output>{Math.round(settings.tilt)}°</output></label>
+      </div>}
         <fieldset className={s.selector}><legend>曝光模式</legend>{modes.map((m,i)=><button key={m} aria-pressed={i===settings.mode} onClick={()=>action("mode_mark_"+i)}>{m}</button>)}</fieldset>
         <fieldset className={s.selector}><legend>拍摄拨档</legend>{drives.map((d,i)=><button key={d} aria-pressed={i===settings.drive} onClick={()=>action("drive_mark_"+i)}>{d}</button>)}</fieldset>
         <button onClick={()=>action("power")}>机身电源 <strong>{settings.on?"ON":"OFF"}</strong></button>
         <button disabled={!settings.on} onClick={()=>action("record")}>画面录像 <strong>{recording?"停止 ●":"开始 ◎"}</strong></button>
         <button disabled={!settings.on} onClick={()=>{go("rear");action("disp");}}>切换后屏显示 <strong>{display}</strong></button>
-        <button onClick={()=>{setSettings(initial);setDisplay("正常");api.current.displayMode("正常");go("front");toast("已复位机身与视角");}}>复位机身与视角 <strong>↺</strong></button>
+        <button onClick={()=>{setSettings(initial);setDisplay("正常");api.current.displayMode("正常");go("hero");toast("已复位机身与视角");}}>复位机身与视角 <strong>↺</strong></button>
       </div>}
       {panel==="album"&&(item?<><div className={s.media}>{item.type==="photo"?<img src={item.src} alt="拍摄的取景照片"/>:<video controls src={item.src}/>}</div>{item.parameters&&<p className={s.exif}>ISO {item.parameters.iso}　f/{item.parameters.aperture}　{shutterLabel(item.parameters.seconds)}　{evLabel(item.parameters.ev)} EV</p>}<div className={s.gallery}>
         <button disabled={selected===0} onClick={()=>setSelected(i=>i-1)}>‹</button><span>{selected+1} / {shots.length}</span><button disabled={selected===shots.length-1} onClick={()=>setSelected(i=>i+1)}>›</button>

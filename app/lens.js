@@ -29,9 +29,9 @@ export function createLens(root, scene, parts, benchShadow) {
   }
   normal.needsUpdate=true;
   element.material=new T.MeshPhysicalMaterial({
-    color:0x183532,metalness:.36,roughness:.115,iridescence:.40,
+    color:0x536f41,metalness:.53,roughness:.12,iridescence:.48,
     iridescenceThicknessRange:[250,365],clearcoat:1,clearcoatRoughness:.07,
-    transparent:true,opacity:.48,depthWrite:false
+    transparent:true,opacity:.56,depthWrite:false
   });
   element.castShadow=false;
   const iris=new T.Mesh(new T.CircleGeometry(.017,96),
@@ -40,6 +40,40 @@ export function createLens(root, scene, parts, benchShadow) {
   const pupil=new T.Mesh(new T.CircleGeometry(.010,9),
     new T.MeshStandardMaterial({color:0x050807,metalness:.10,roughness:.57}));
   pupil.rotation.copy(iris.rotation);pupil.position.y=.03008;root.add(pupil);
+  // The engraving follows the retaining ring. Keep it on the stationary barrel.
+  const plate=document.createElement("canvas");
+  plate.width=plate.height=1024;
+  const c=plate.getContext("2d");
+  function inscription(text, middleAngle, font, radius) {
+    c.font=font;
+    c.textAlign="center";
+    c.textBaseline="middle";
+    c.fillStyle="#d8d8d5";
+    const widths=Array.from(text,letter=>c.measureText(letter).width+3);
+    let angle=middleAngle-widths.reduce((sum,w)=>sum+w,0)/(2*radius);
+    Array.from(text).forEach((letter,i)=>{
+      const half=widths[i]/(2*radius);
+      angle+=half;
+      c.save();
+      c.translate(512+radius*Math.sin(angle),512-radius*Math.cos(angle));
+      c.rotate(angle);
+      c.fillText(letter,0,0);
+      c.restore();
+      angle+=half;
+    });
+  }
+  inscription("NIKKOR Z  40mm  1:2 SE  Ø52",0,"44px sans-serif",435);
+  inscription("Nikon",Math.PI,"bold 48px sans-serif",435);
+  const lettering=new T.CanvasTexture(plate);
+  lettering.colorSpace=T.SRGBColorSpace;
+  lettering.anisotropy=8;
+  const legend=new T.Mesh(new T.PlaneGeometry(.052,.052),new T.MeshStandardMaterial({
+    map:lettering,transparent:true,alphaTest:.12,depthWrite:false,roughness:.55
+  }));
+  legend.rotation.x=-Math.PI/2;
+  legend.position.y=.04255;
+  root.add(legend);
+  root.traverse(mesh=>{if(mesh.name.startsWith("label_"))mesh.visible=false;});
   let aperture;
   const contactShadow = benchShadow.clone();
   contactShadow.scale.set(.51, .77, 1);
@@ -71,5 +105,9 @@ export function createLens(root, scene, parts, benchShadow) {
     if(Math.abs(ring.rotation.y-target)<.0004)ring.rotation.y=target;
     return progress!==destination || ring.rotation.y!==target;
   }
-  return { update };
+  return {update, dispose(){
+    for(const mesh of [element,iris,pupil,legend]) mesh.material.dispose();
+    for(const mesh of [iris,pupil,legend]) mesh.geometry.dispose();
+    lettering.dispose();
+  }};
 }
